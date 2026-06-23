@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}StockSim — Dashboard{% endblock %}
+
+{% block content %}
+<div class="hero">
+    <div class="hero-text">
+        <h1>Learn to invest.<br><span class="accent">Risk nothing.</span></h1>
+        <p>Search any real stock, build a virtual portfolio, and understand why markets move — all with £5,000 of practice money.</p>
+    </div>
+</div>
+
+<div class="section" id="challenge-section">
+    <h2 class="section-title">Daily Challenge</h2>
+    <div class="challenge-card" id="challenge-card">
+        <div class="challenge-card-inner skeleton" style="height:80px;"></div>
+    </div>
+</div>
+
+<div class="search-bar-wrap">
+    <div class="search-bar">
+        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input type="text" id="search-input" placeholder="Search a company or ticker — try Apple, Tesla, NVDA..." autocomplete="off">
+    </div>
+    <div class="search-results" id="search-results"></div>
+</div>
+
+<div class="section">
+    <h2 class="section-title">Trending Today</h2>
+    <div class="stock-grid" id="trending-grid">
+        <div class="stock-card skeleton"></div>
+        <div class="stock-card skeleton"></div>
+        <div class="stock-card skeleton"></div>
+        <div class="stock-card skeleton"></div>
+        <div class="stock-card skeleton"></div>
+    </div>
+</div>
+
+<div class="section">
+    <h2 class="section-title">Your Portfolio</h2>
+    <div class="portfolio-summary" id="portfolio-summary"></div>
+    <div id="portfolio-content">
+        <div class="portfolio-empty">
+            <div class="portfolio-empty-icon">
+                <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            </div>
+            <p>Loading portfolio...</p>
+        </div>
+    </div>
+</div>
+
+<div class="section">
+    <h2 class="section-title">Price Alerts</h2>
+    <div id="alerts-content">
+        <p class="muted-text">Loading alerts...</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const input = document.getElementById('search-input');
+const results = document.getElementById('search-results');
+
+input.addEventListener('input', async () => {
+    const q = input.value.trim();
+    if (!q) { results.style.display = 'none'; return; }
+    const res = await fetch(`/api/search?q=${q}`);
+    const tickers = await res.json();
+    if (tickers.length === 0) { results.style.display = 'none'; return; }
+    results.innerHTML = tickers.map(t => `<div class="search-result-item" onclick="goToStock('${t.ticker}')">${t.ticker} <span style="color:var(--color-text-secondary);font-size:13px;">${t.name}</span></div>`).join('');
+    results.style.display = 'block';
+});
+
+document.addEventListener('click', e => {
+    if (!e.target.closest('.search-bar-wrap')) results.style.display = 'none';
+});
+
+function goToStock(ticker) {
+    window.location.href = `/stock/${ticker}`;
+}
+
+async function loadTrending() {
+    const res = await fetch('/api/trending');
+    const stocks = await res.json();
+    const grid = document.getElementById('trending-grid');
+    grid.innerHTML = stocks.map(s => `
+        <a href="/stock/${s.ticker}" class="stock-card">
+            <div class="stock-card-top">
+                <span class="stock-ticker">${s.ticker}</span>
+                <span class="stock-badge ${s.change_pct >= 0 ? 'badge-up' : 'badge-down'}">
+                    ${s.change_pct >= 0 ? '▲' : '▼'} ${Math.abs(s.change_pct)}%
+                </span>
+            </div>
+            <div class="stock-name">${s.name}</div>
+            <div class="stock-price">£${s.price.toLocaleString()}</div>
+        </a>
+    `).join('');
+}
+
+loadTrending();
+loadChallenge();
+loadAlerts();
+
+async function loadChallenge() {
+    const res = await fetch('/api/challenge');
+    const c = await res.json();
+    const card = document.getElementById('challenge-card');
+    card.innerHTML = c.completed
+        ? `<div class="challenge-card-inner challenge-done">
+            <div class="challenge-badge done">✓ Completed</div>
+            <h3>${c.title}</h3>
+            <p>${c.description}</p>
+           </div>`
+        : `<div class="challenge-card-inner">
+            <div class="challenge-badge">Today's challenge</div>
+            <h3>${c.title}</h3>
+            <p>${c.description}</p>
+           </div>`;
+}
+
+async function loadAlerts() {
+    const res = await fetch('/api/alerts');
+    const alerts = await res.json();
+    const el = document.getElementById('alerts-content');
+
+    if (alerts.length === 0) {
+        el.innerHTML = '<p class="muted-text">No active alerts. Set one on any stock page.</p>';
+        return;
+    }
+
+    el.innerHTML = `<div class="alerts-list">${alerts.map(a => `
+        <div class="alert-item">
+            <div class="alert-info">
+                <span class="alert-ticker">${a.ticker}</span>
+                <span class="alert-condition">Alert if price goes ${a.condition} £${a.target_price.toLocaleString()}</span>
+            </div>
+            <button class="alert-delete" onclick="deleteAlert(${a.id})">Remove</button>
+        </div>
+    `).join('')}</div>`;
+}
+
+async function deleteAlert(id) {
+    await fetch(`/api/alerts/${id}`, { method: 'DELETE' });
+    loadAlerts();
+}
+
+async function loadPortfolio() {
+    const res = await fetch('/api/portfolio');
+    const data = await res.json();
+    const container = document.getElementById('portfolio-content');
+    const summary = document.getElementById('portfolio-summary');
+
+    const wallet = document.querySelector('.wallet-amount');
+    if (wallet) wallet.textContent = `£${data.virtual_cash.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    if (data.holdings.length === 0) {
+        summary.innerHTML = '';
+        container.innerHTML = `
+            <div class="portfolio-empty">
+                <div class="portfolio-empty-icon">
+                    <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                </div>
+                <p>No holdings yet. Search a stock above and make your first trade.</p>
+            </div>`;
+        return;
+    }
+
+    summary.innerHTML = `
+        <div class="portfolio-stats">
+            <div class="portfolio-stat">
+                <span class="portfolio-stat-label">Holdings value</span>
+                <span class="portfolio-stat-value">£${data.portfolio_value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            </div>
+            <div class="portfolio-stat">
+                <span class="portfolio-stat-label">Total worth</span>
+                <span class="portfolio-stat-value accent">£${data.total_worth.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            </div>
+        </div>`;
+
+    container.innerHTML = `
+        <div class="portfolio-table-wrap">
+            <table class="portfolio-table">
+                <thead>
+                    <tr>
+                        <th>Stock</th>
+                        <th>Shares</th>
+                        <th>Avg cost</th>
+                        <th>Price</th>
+                        <th>Value</th>
+                        <th>P/L</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${data.holdings.map(h => `
+                        <tr onclick="goToStock('${h.ticker}')" class="portfolio-row">
+                            <td>
+                                <span class="portfolio-ticker">${h.ticker}</span>
+                                <span class="portfolio-name">${h.name}</span>
+                            </td>
+                            <td>${h.shares}</td>
+                            <td>£${h.avg_cost.toLocaleString()}</td>
+                            <td>£${h.price.toLocaleString()}</td>
+                            <td>£${h.value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                            <td class="${h.gain >= 0 ? 'pl-up' : 'pl-down'}">
+                                ${h.gain >= 0 ? '+' : ''}£${h.gain.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                (${h.gain >= 0 ? '+' : ''}${h.gain_pct}%)
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>`;
+}
+
+loadPortfolio();
+</script>
+{% endblock %}

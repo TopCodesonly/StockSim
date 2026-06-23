@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}StockSim{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<nav class="nav">
+    <a href="/" class="nav-logo">Stock<span>Sim</span></a>
+    <div class="nav-links">
+        <a href="/" class="nav-link">Dashboard</a>
+        <a href="/portfolio" class="nav-link">Portfolio</a>
+        <a href="/leaderboard" class="nav-link">Leaderboard</a>
+    </div>
+    <div class="nav-right">
+        {% if current_user %}
+        <div class="nav-wallet">
+            <span class="wallet-label">Virtual Cash</span>
+            <span class="wallet-amount">£{{ "{:,.2f}".format(virtual_cash) }}</span>
+        </div>
+        <div class="nav-user">
+            <span class="nav-username">{{ current_user.username }}</span>
+            <a href="{{ url_for('logout') }}" class="nav-logout">Log out</a>
+        </div>
+        {% endif %}
+    </div>
+</nav>
+
+<main class="main">
+    {% block content %}{% endblock %}
+</main>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

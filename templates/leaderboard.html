@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block title %}Leaderboard — StockSim{% endblock %}
+
+{% block content %}
+<div class="section" style="padding-top:2rem; max-width:900px; margin:0 auto;">
+
+    <h1 style="font-size:2rem; font-weight:700; font-family:'Syne',sans-serif; margin-bottom:0.25rem;">Leaderboard</h1>
+    <p style="color:var(--color-text-secondary); margin-bottom:2rem;">Rankings update live when players visit their portfolio.</p>
+
+    <!-- Top bar: your code + add friend -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:2rem;">
+
+        <div style="background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:12px; padding:1.25rem;">
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-bottom:8px; font-family:'Syne',sans-serif; text-transform:uppercase; letter-spacing:0.05em;">Your Friend Code</div>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span id="my-code" style="font-family:'DM Mono',monospace; font-size:1.6rem; font-weight:600; letter-spacing:0.15em; color:#22c55e;">------</span>
+                <button onclick="copyCode()" id="copy-btn" style="background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.3); color:#22c55e; border-radius:8px; padding:6px 12px; cursor:pointer; font-size:12px; font-family:'Syne',sans-serif; font-weight:600; transition:all 0.2s;">
+                    Copy
+                </button>
+            </div>
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-top:6px;">Share this with friends so they can add you</div>
+        </div>
+
+        <div style="background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:12px; padding:1.25rem;">
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-bottom:8px; font-family:'Syne',sans-serif; text-transform:uppercase; letter-spacing:0.05em;">Add a Friend</div>
+            <div style="display:flex; gap:8px;">
+                <input id="friend-code-input" type="text" maxlength="6" placeholder="Enter code e.g. MK9X2P"
+                    style="flex:1; background:var(--color-background-tertiary); border:1px solid var(--color-border-tertiary); border-radius:8px; padding:8px 12px; color:var(--color-text-primary); font-family:'DM Mono',monospace; font-size:14px; letter-spacing:0.1em; text-transform:uppercase; outline:none;">
+                <button onclick="addFriend()" style="background:#22c55e; border:none; color:#000; border-radius:8px; padding:8px 16px; cursor:pointer; font-family:'Syne',sans-serif; font-weight:700; font-size:13px; white-space:nowrap;">
+                    Add
+                </button>
+            </div>
+            <div id="friend-msg" style="font-size:12px; margin-top:8px; min-height:16px;"></div>
+        </div>
+    </div>
+
+    <!-- Your rank banner (world tab only) -->
+    <div id="your-rank" style="margin-bottom:1.5rem;"></div>
+
+    <!-- Tab toggle -->
+    <div style="display:flex; gap:4px; background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:10px; padding:4px; width:fit-content; margin-bottom:1.5rem;">
+        <button id="tab-world" onclick="switchTab('world')" style="border:none; border-radius:7px; padding:8px 20px; font-family:'Syne',sans-serif; font-weight:600; font-size:13px; cursor:pointer; background:#22c55e; color:#000; transition:all 0.2s;">
+            🌍 Worldwide
+        </button>
+        <button id="tab-friends" onclick="switchTab('friends')" style="border:none; border-radius:7px; padding:8px 20px; font-family:'Syne',sans-serif; font-weight:600; font-size:13px; cursor:pointer; background:transparent; color:var(--color-text-secondary); transition:all 0.2s;">
+            👥 Friends
+        </button>
+    </div>
+
+    <!-- Leaderboard rows -->
+    <div id="leaderboard-content">
+        <div style="display:flex; flex-direction:column; gap:8px;">
+            <div class="skeleton" style="height:56px; border-radius:10px;"></div>
+            <div class="skeleton" style="height:56px; border-radius:10px;"></div>
+            <div class="skeleton" style="height:56px; border-radius:10px;"></div>
+            <div class="skeleton" style="height:56px; border-radius:10px;"></div>
+            <div class="skeleton" style="height:56px; border-radius:10px;"></div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const myUserId = {{ user_id }};
+let currentTab = 'world';
+const fmt = (n, dec=2) => parseFloat(n).toLocaleString(undefined, {minimumFractionDigits:dec, maximumFractionDigits:dec});
+const medals = ['🥇','🥈','🥉'];
+
+async function loadMyCode() {
+    const res = await fetch('/api/my/code');
+    const data = await res.json();
+    document.getElementById('my-code').textContent = data.code || '------';
+}
+
+function copyCode() {
+    const code = document.getElementById('my-code').textContent;
+    navigator.clipboard.writeText(code).then(() => {
+        const btn = document.getElementById('copy-btn');
+        btn.textContent = 'Copied!';
+        btn.style.background = 'rgba(34,197,94,0.25)';
+        setTimeout(() => { btn.textContent = 'Copy'; btn.style.background = 'rgba(34,197,94,0.1)'; }, 2000);
+    });
+}
+
+async function addFriend() {
+    const input = document.getElementById('friend-code-input');
+    const msg = document.getElementById('friend-msg');
+    const code = input.value.trim().toUpperCase();
+    if (!code) { msg.style.color = '#ef4444'; msg.textContent = 'Enter a code first.'; return; }
+
+    const res = await fetch('/api/friends/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+    });
+    const data = await res.json();
+
+    if (data.success) {
+        msg.style.color = '#22c55e';
+        msg.textContent = `✓ Added ${data.username} as a friend!`;
+        input.value = '';
+        if (currentTab === 'friends') loadLeaderboard('friends');
+    } else {
+        msg.style.color = '#ef4444';
+        msg.textContent = data.error || 'Something went wrong.';
+    }
+}
+
+function switchTab(tab) {
+    currentTab = tab;
+    const worldBtn = document.getElementById('tab-world');
+    const friendsBtn = document.getElementById('tab-friends');
+    if (tab === 'world') {
+        worldBtn.style.background = '#22c55e'; worldBtn.style.color = '#000';
+        friendsBtn.style.background = 'transparent'; friendsBtn.style.color = 'var(--color-text-secondary)';
+    } else {
+        friendsBtn.style.background = '#22c55e'; friendsBtn.style.color = '#000';
+        worldBtn.style.background = 'transparent'; worldBtn.style.color = 'var(--color-text-secondary)';
+    }
+    document.getElementById('your-rank').innerHTML = '';
+    loadLeaderboard(tab);
+}
+
+async function loadLeaderboard(tab) {
+    const container = document.getElementById('leaderboard-content');
+    container.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="skeleton" style="height:56px;border-radius:10px;"></div>
+        <div class="skeleton" style="height:56px;border-radius:10px;"></div>
+        <div class="skeleton" style="height:56px;border-radius:10px;"></div>
+        <div class="skeleton" style="height:56px;border-radius:10px;"></div>
+        <div class="skeleton" style="height:56px;border-radius:10px;"></div>
+    </div>`;
+
+    const res = await fetch(`/api/leaderboard/${tab}`);
+    const data = await res.json();
+
+    // Show your rank banner on world tab
+    if (tab === 'world' && data.your_rank) {
+        const rankEl = document.getElementById('your-rank');
+        let change = '';
+        if (data.rank_change > 0) change = `<span class="pl-up">↑ ${data.rank_change} this week</span>`;
+        else if (data.rank_change < 0) change = `<span class="pl-down">↓ ${Math.abs(data.rank_change)} this week</span>`;
+        else change = '<span class="muted-text">No change this week</span>';
+        rankEl.innerHTML = `
+            <div class="portfolio-stats" style="margin-bottom:1rem;">
+                <div class="portfolio-stat">
+                    <span class="portfolio-stat-label">Your rank</span>
+                    <span class="portfolio-stat-value accent">#${data.your_rank}</span>
+                </div>
+                <div class="portfolio-stat">${change}</div>
+            </div>`;
+    }
+
+    const rows = data.leaderboard || data;
+
+    if (!rows.length) {
+        container.innerHTML = `
+        <div class="portfolio-empty">
+            <div class="portfolio-empty-icon">
+                <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <p>${tab === 'friends' ? 'No friends added yet — share your code above to get started.' : 'No players yet.'}</p>
+        </div>`;
+        return;
+    }
+
+    container.innerHTML = `<div style="display:flex; flex-direction:column; gap:6px;">
+        ${rows.map((r, i) => {
+            const isMe = r.user_id === myUserId;
+            const medal = i < 3 ? medals[i] : null;
+            const gainColor = r.total_gain_pct >= 0 ? '#22c55e' : '#ef4444';
+            return `
+            <div style="
+                display:grid; grid-template-columns:48px 1fr auto;
+                align-items:center; gap:1rem;
+                background:${isMe ? 'rgba(34,197,94,0.08)' : 'var(--color-background-secondary)'};
+                border:1px solid ${isMe ? 'rgba(34,197,94,0.35)' : 'var(--color-border-tertiary)'};
+                border-radius:10px; padding:12px 16px;
+            ">
+                <div style="text-align:center; font-family:'DM Mono',monospace; font-size:${medal ? '1.4rem' : '14px'}; font-weight:700; color:${medal ? 'inherit' : 'var(--color-text-secondary)'};">
+                    ${medal || `#${r.rank}`}
+                </div>
+                <div>
+                    <span style="font-family:'Syne',sans-serif; font-weight:600; font-size:15px;">
+                        ${r.username}${isMe ? ' <span style="font-size:11px; color:#22c55e; background:rgba(34,197,94,0.1); padding:2px 8px; border-radius:20px; margin-left:6px;">you</span>' : ''}
+                    </span>
+                </div>
+                <div style="text-align:right;">
+                    <div style="font-family:'DM Mono',monospace; font-weight:700; font-size:15px;">£${fmt(r.total_worth)}</div>
+                    <div style="font-size:12px; color:${gainColor}; font-family:'DM Mono',monospace;">${r.total_gain_pct >= 0 ? '+' : ''}${fmt(r.total_gain_pct)}%</div>
+                </div>
+            </div>`;
+        }).join('')}
+    </div>`;
+}
+
+document.getElementById('friend-code-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addFriend();
+});
+
+loadMyCode();
+loadLeaderboard('world');
+</script>
+{% endblock %}

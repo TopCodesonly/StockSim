@@ -1,0 +1,24 @@
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+ 
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+ 
+# Old local SQLite database (no longer used once on Postgres,
+# but keep this so it never gets pushed by accident)
+*.db
+*.sqlite
+*.sqlite3
+ 
+# Editor/OS junk
+.DS_Store
+.vscode/
+.idea/
+ 

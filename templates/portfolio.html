@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Portfolio — StockSim{% endblock %}
+
+{% block content %}
+<div class="section" style="padding-top:2rem;">
+
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2rem;">
+        <h1 style="font-size:2rem; font-weight:700; font-family:'Syne',sans-serif;">My Portfolio</h1>
+    </div>
+
+    <!-- Summary cards -->
+    <div id="summary-cards" style="display:grid; grid-template-columns:repeat(4,1fr); gap:1rem; margin-bottom:2.5rem;">
+        <div class="skeleton" style="height:90px; border-radius:12px;"></div>
+        <div class="skeleton" style="height:90px; border-radius:12px;"></div>
+        <div class="skeleton" style="height:90px; border-radius:12px;"></div>
+        <div class="skeleton" style="height:90px; border-radius:12px;"></div>
+    </div>
+
+    <!-- Holdings -->
+    <h2 class="section-title">Holdings</h2>
+    <div id="holdings-content">
+        <div class="portfolio-empty">
+            <div class="portfolio-empty-icon">
+                <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            </div>
+            <p>Loading holdings...</p>
+        </div>
+    </div>
+
+    <!-- Trade History -->
+    <h2 class="section-title" style="margin-top:2.5rem;">Trade History</h2>
+    <div id="trades-content">
+        <div class="portfolio-empty"><p>Loading trades...</p></div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const fmt = (n, dec=2) => parseFloat(n).toLocaleString(undefined, {minimumFractionDigits: dec, maximumFractionDigits: dec});
+
+async function loadPortfolio() {
+    const res = await fetch('/api/portfolio');
+    const data = await res.json();
+
+    const gain = data.total_worth - 5000;
+    const gainPct = ((gain / 5000) * 100).toFixed(2);
+    const gainColor = gain >= 0 ? '#22c55e' : '#ef4444';
+
+    document.getElementById('summary-cards').innerHTML = `
+        <div style="background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:12px; padding:1.25rem;">
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-bottom:6px; font-family:'Syne',sans-serif;">Total Worth</div>
+            <div style="font-size:1.5rem; font-weight:700; font-family:'DM Mono',monospace;">£${fmt(data.total_worth)}</div>
+        </div>
+        <div style="background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:12px; padding:1.25rem;">
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-bottom:6px; font-family:'Syne',sans-serif;">Cash Available</div>
+            <div style="font-size:1.5rem; font-weight:700; font-family:'DM Mono',monospace;">£${fmt(data.virtual_cash)}</div>
+        </div>
+        <div style="background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:12px; padding:1.25rem;">
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-bottom:6px; font-family:'Syne',sans-serif;">Holdings Value</div>
+            <div style="font-size:1.5rem; font-weight:700; font-family:'DM Mono',monospace;">£${fmt(data.portfolio_value)}</div>
+        </div>
+        <div style="background:var(--color-background-secondary); border:1px solid var(--color-border-tertiary); border-radius:12px; padding:1.25rem;">
+            <div style="font-size:12px; color:var(--color-text-secondary); margin-bottom:6px; font-family:'Syne',sans-serif;">Overall P/L</div>
+            <div style="font-size:1.5rem; font-weight:700; font-family:'DM Mono',monospace; color:${gainColor};">
+                ${gain >= 0 ? '+' : ''}£${fmt(Math.abs(gain))}
+                <span style="font-size:0.9rem;">(${gain >= 0 ? '+' : ''}${gainPct}%)</span>
+            </div>
+        </div>
+    `;
+
+    const holdings = document.getElementById('holdings-content');
+    if (data.holdings.length === 0) {
+        holdings.innerHTML = `<div class="portfolio-empty"><div class="portfolio-empty-icon"><svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div><p>No holdings yet. <a href="/">Buy some stocks</a> to get started.</p></div>`;
+    } else {
+        holdings.innerHTML = `
+        <div class="portfolio-table-wrap">
+            <table class="portfolio-table">
+                <thead><tr>
+                    <th>Stock</th><th>Shares</th><th>Avg Cost</th><th>Current Price</th><th>Value</th><th>P/L</th>
+                </tr></thead>
+                <tbody>
+                    ${data.holdings.map(h => `
+                    <tr class="portfolio-row" onclick="window.location='/stock/${h.ticker}'">
+                        <td><span class="portfolio-ticker">${h.ticker}</span><span class="portfolio-name">${h.name}</span></td>
+                        <td>${h.shares}</td>
+                        <td>£${fmt(h.avg_cost)}</td>
+                        <td>£${fmt(h.price)}</td>
+                        <td>£${fmt(h.value)}</td>
+                        <td class="${h.gain >= 0 ? 'pl-up' : 'pl-down'}">
+                            ${h.gain >= 0 ? '+' : ''}£${fmt(Math.abs(h.gain))}
+                            <span style="font-size:12px;">(${h.gain >= 0 ? '+' : ''}${h.gain_pct}%)</span>
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+    }
+}
+
+async function loadTrades() {
+    const res = await fetch('/api/trades');
+    const trades = await res.json();
+    const container = document.getElementById('trades-content');
+    if (!trades.length) {
+        container.innerHTML = `<div class="portfolio-empty"><p>No trades yet.</p></div>`;
+        return;
+    }
+    container.innerHTML = `
+    <div class="portfolio-table-wrap">
+        <table class="portfolio-table">
+            <thead><tr>
+                <th>Date</th><th>Stock</th><th>Action</th><th>Shares</th><th>Price</th><th>Total</th>
+            </tr></thead>
+            <tbody>
+                ${trades.map(t => `
+                <tr class="portfolio-row" onclick="window.location='/stock/${t.ticker}'">
+                    <td style="font-family:'DM Mono',monospace; font-size:13px; color:var(--color-text-secondary);">${new Date(t.created_at).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}</td>
+                    <td><span class="portfolio-ticker">${t.ticker}</span></td>
+                    <td><span style="font-size:12px; font-weight:600; padding:3px 10px; border-radius:20px; background:${t.type==='buy'?'rgba(34,197,94,0.15)':'rgba(239,68,68,0.15)'}; color:${t.type==='buy'?'#22c55e':'#ef4444'};">${t.type.toUpperCase()}</span></td>
+                    <td>${t.shares}</td>
+                    <td>£${fmt(t.price)}</td>
+                    <td style="font-family:'DM Mono',monospace;">£${fmt(t.total)}</td>
+                </tr>`).join('')}
+            </tbody>
+        </table>
+    </div>`;
+}
+
+loadPortfolio();
+loadTrades();
+</script>
+{% endblock %}

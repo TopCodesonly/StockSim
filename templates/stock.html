@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}{{ ticker }} — StockSim{% endblock %}
+
+{% block content %}
+<div class="stock-header" id="stock-header">
+    <a href="/" class="back-link">← Back</a>
+    <div class="stock-title-row">
+        <div>
+            <h1 class="stock-name-large" id="stock-name">Loading...</h1>
+            <span class="stock-ticker-large">{{ ticker }}</span>
+        </div>
+        <div class="price-block">
+            <div class="price-large" id="price-large">—</div>
+            <div class="price-change" id="price-change">—</div>
+        </div>
+    </div>
+</div>
+
+<div class="stock-body">
+    <div class="chart-wrap">
+        <div class="chart-header">
+            <span class="chart-label">30-day price history</span>
+        </div>
+        <canvas id="price-chart" height="280"></canvas>
+    </div>
+
+    <div class="sidebar">
+        <div class="ai-box" id="ai-box">
+            <div class="ai-box-header">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                Why is this stock moving?
+            </div>
+            <p class="ai-hint">Get a plain-English explanation powered by AI.</p>
+            <button class="ai-btn" id="ai-btn" onclick="askAI()">Explain this stock ↗</button>
+            <div class="ai-response" id="ai-response"></div>
+        </div>
+
+        <div class="trade-box">
+            <h3>Paper Trade</h3>
+            <div class="holding-owned" id="holding-owned"></div>
+            <div class="trade-row">
+                <label>Shares</label>
+                <input type="number" id="shares-input" value="1" min="1">
+            </div>
+            <div class="trade-total" id="trade-total">Total: —</div>
+            <div class="trade-buttons">
+                <button class="btn-buy" onclick="placeTrade('buy')">Buy</button>
+                <button class="btn-sell" onclick="placeTrade('sell')">Sell</button>
+            </div>
+            <div class="trade-msg" id="trade-msg"></div>
+        </div>
+
+        <div class="info-box" id="info-box">
+            <div class="info-row"><span>Sector</span><span id="sector">—</span></div>
+            <div class="info-row"><span>Market Cap</span><span id="mktcap">—</span></div>
+            <div class="info-row"><span>Volume</span><span id="volume">—</span></div>
+        </div>
+
+        <div class="alert-box">
+            <h3>Price Alert</h3>
+            <p class="alert-hint">Get emailed when this stock hits your target.</p>
+            <div class="trade-row">
+                <label>Condition</label>
+                <select id="alert-condition">
+                    <option value="below">Drops below</option>
+                    <option value="above">Rises above</option>
+                </select>
+            </div>
+            <div class="trade-row">
+                <label>Target £</label>
+                <input type="number" id="alert-price" step="0.01" min="0.01" placeholder="200.00">
+            </div>
+            <button class="ai-btn" id="alert-btn" onclick="createAlert()">Set alert</button>
+            <div class="trade-msg" id="alert-msg"></div>
+        </div>
+    </div>
+</div>
+
+<div class="description-box" id="desc-box"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ticker = "{{ ticker }}";
+let currentPrice = null;
+let stockName = ticker;
+let chart = null;
+
+async function loadStock() {
+    const res = await fetch(`/api/stock/${ticker}`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    currentPrice = data.price;
+    stockName = data.name;
+
+    document.getElementById('stock-name').textContent = data.name;
+    document.getElementById('price-large').textContent = `£${data.price.toLocaleString()}`;
+
+    const changeEl = document.getElementById('price-change');
+    const isUp = data.change_pct >= 0;
+    changeEl.textContent = `${isUp ? '+' : ''}${data.change} (${isUp ? '+' : ''}${data.change_pct}%)`;
+    changeEl.className = 'price-change ' + (isUp ? 'up' : 'down');
+
+    document.getElementById('sector').textContent = data.sector;
+    document.getElementById('mktcap').textContent = data.market_cap ? '£' + (data.market_cap / 1e9).toFixed(1) + 'B' : 'N/A';
+    document.getElementById('volume').textContent = data.volume ? data.volume.toLocaleString() : 'N/A';
+
+    if (data.description) {
+        document.getElementById('desc-box').innerHTML = `<p class="desc-text">${data.description}</p>`;
+    }
+
+    updateTradeTotal();
+    renderChart(data.history, isUp);
+    loadHolding();
+}
+
+async function loadHolding() {
+    const res = await fetch(`/api/holding/${ticker}`);
+    const data = await res.json();
+    const el = document.getElementById('holding-owned');
+    if (data.shares > 0) {
+        el.textContent = `You own ${data.shares} share${data.shares > 1 ? 's' : ''} (avg £${data.avg_cost.toLocaleString()})`;
+        el.style.display = 'block';
+    } else {
+        el.style.display = 'none';
+    }
+}
+
+function renderChart(history, isUp) {
+    const ctx = document.getElementById('price-chart').getContext('2d');
+    const color = isUp ? '#22c55e' : '#ef4444';
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: history.map(h => h.date),
+            datasets: [{
+                data: history.map(h => h.price),
+                borderColor: color,
+                backgroundColor: color + '18',
+                borderWidth: 2,
+                fill: true,
+                tension: 0.4,
+                pointRadius: 0,
+                pointHoverRadius: 5,
+                pointHoverBackgroundColor: color
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false }, tooltip: {
+                callbacks: { label: ctx => `£${ctx.raw.toFixed(2)}` }
+            }},
+            scales: {
+                x: { grid: { display: false }, ticks: { color: '#888', font: { family: 'DM Mono', size: 11 }, maxTicksLimit: 8 }},
+                y: { grid: { color: '#ffffff0d' }, ticks: { color: '#888', font: { family: 'DM Mono', size: 11 }, callback: v => '£' + v }}
+            }
+        }
+    });
+}
+
+function updateTradeTotal() {
+    const shares = parseInt(document.getElementById('shares-input').value) || 1;
+    const total = currentPrice ? (shares * currentPrice).toFixed(2) : '—';
+    document.getElementById('trade-total').textContent = currentPrice ? `Total: £${parseFloat(total).toLocaleString()}` : 'Total: —';
+}
+
+document.getElementById('shares-input').addEventListener('input', updateTradeTotal);
+
+async function placeTrade(type) {
+    const shares = parseInt(document.getElementById('shares-input').value) || 1;
+    const msg = document.getElementById('trade-msg');
+    msg.textContent = 'Processing...';
+    msg.className = 'trade-msg';
+
+    const res = await fetch('/api/trade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker, type, shares, price: currentPrice, name: stockName })
+    });
+    const data = await res.json();
+
+    if (!data.success) {
+        msg.textContent = data.error;
+        msg.className = 'trade-msg msg-sell';
+        return;
+    }
+
+    let text = type === 'buy'
+        ? `✓ Bought ${shares} share${shares > 1 ? 's' : ''} of ${ticker} for £${data.total.toLocaleString()}`
+        : `✓ Sold ${shares} share${shares > 1 ? 's' : ''} of ${ticker} for £${data.total.toLocaleString()}`;
+    if (data.challenge_completed) {
+        text += ` — Challenge complete: ${data.challenge_title}!`;
+    }
+    msg.textContent = text;
+    msg.className = 'trade-msg ' + (type === 'buy' ? 'msg-buy' : 'msg-sell');
+
+    const wallet = document.querySelector('.wallet-amount');
+    if (wallet) wallet.textContent = `£${data.virtual_cash.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    loadHolding();
+}
+
+async function createAlert() {
+    const condition = document.getElementById('alert-condition').value;
+    const target_price = parseFloat(document.getElementById('alert-price').value);
+    const msg = document.getElementById('alert-msg');
+    const btn = document.getElementById('alert-btn');
+
+    if (!target_price || target_price <= 0) {
+        msg.textContent = 'Enter a valid target price.';
+        msg.className = 'trade-msg msg-sell';
+        return;
+    }
+
+    btn.disabled = true;
+    const res = await fetch('/api/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker, condition, target_price })
+    });
+    const data = await res.json();
+    btn.disabled = false;
+
+    if (!data.success) {
+        msg.textContent = data.error;
+        msg.className = 'trade-msg msg-sell';
+        return;
+    }
+
+    msg.textContent = `✓ Alert set — email when ${ticker} goes ${condition} £${target_price.toLocaleString()}`;
+    msg.className = 'trade-msg msg-buy';
+    document.getElementById('alert-price').value = '';
+}
+
+async function askAI() {
+    const btn = document.getElementById('ai-btn');
+    const response = document.getElementById('ai-response');
+    btn.disabled = true;
+    btn.textContent = 'Thinking...';
+    response.textContent = '';
+    response.className = 'ai-response';
+
+    const res = await fetch(`/api/ai/explain/${ticker}`);
+    const data = await res.json();
+
+    if (!data.success) {
+        btn.disabled = false;
+        btn.textContent = 'Try again ↗';
+        response.textContent = data.error || 'Could not load explanation.';
+        response.className = 'ai-response ai-error';
+        return;
+    }
+
+    btn.style.display = 'none';
+    response.textContent = data.explanation;
+}
+
+loadStock();
+</script>
+{% endblock %}

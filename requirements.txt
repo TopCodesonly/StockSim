@@ -1,0 +1,9 @@
+flask
+psycopg2-binary
+gunicorn
+yfinance
+google-generativeai
+python-dotenv
+APScheduler
+Flask-Limiter
+Flask-WTF
